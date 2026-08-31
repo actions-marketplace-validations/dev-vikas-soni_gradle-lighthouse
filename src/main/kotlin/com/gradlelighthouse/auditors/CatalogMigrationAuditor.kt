@@ -4,6 +4,7 @@ import com.gradlelighthouse.core.AuditContext
 import com.gradlelighthouse.core.Auditor
 import com.gradlelighthouse.core.AuditIssue
 import com.gradlelighthouse.core.ConsoleLogger
+import com.gradlelighthouse.core.LighthouseCategory
 import com.gradlelighthouse.core.Severity
 import java.io.File
 
@@ -41,14 +42,16 @@ class CatalogMigrationAuditor : Auditor {
 
         if (foundDeps.isNotEmpty()) {
             issues.add(AuditIssue(
-                category = "Modernization",
+                category = LighthouseCategory.MODERNIZATION,
                 severity = Severity.WARNING,
                 title = "Legacy Hardcoded Dependencies (${foundDeps.size})",
                 reasoning = "Detected ${foundDeps.size} static dependency strings in ${context.buildFile.name}. Hardcoded strings are deprecated in favor of Version Catalogs (libs.versions.toml).",
                 impactAnalysis = "This practice makes dependency versioning inconsistent across multi-module projects. It hides version conflicts and significantly increases build-script maintenance time. It also prevents Gradle from performing 'Version Alignment' logic efficiently.",
                 resolution = "Create a 'gradle/libs.versions.toml' file and migrate all dependency declarations to use the type-safe accessor syntax (e.g., libs.androidx.core.ktx).",
                 roiAfterFix = "Centralized version management, 100% type-safe dependency access, and faster IDE sync times due to unified versioning.",
-                sourceFile = context.buildFile.absolutePath
+                sourceFile = context.buildFile.absolutePath,
+                isFixable = true,
+                fixId = "migrate_to_version_catalog"
             ))
         }
 

@@ -20,6 +20,31 @@ enum class Severity(
 }
 
 /**
+ * Supported categories for architectural auditing.
+ */
+enum class LighthouseCategory(val displayName: String) {
+    ARCHITECTURE("Architecture"),
+    SECURITY("Security"),
+    PERFORMANCE("Performance"),
+    BUILD_PERFORMANCE("Build Performance"),
+    COMPLEXITY("Complexity"),
+    QUALITY("Quality"),
+    MODERNIZATION("Modernization"),
+    DEPENDENCY_HYGIENE("Dependency Hygiene"),
+    APP_SIZE("App Size");
+
+    companion object {
+        fun fromString(value: String): LighthouseCategory {
+            val normalized = value.replace(" ", "_").replace("-", "_")
+            return entries.find {
+                it.name.equals(normalized, ignoreCase = true) ||
+                it.displayName.equals(value, ignoreCase = true)
+            } ?: ARCHITECTURE
+        }
+    }
+}
+
+/**
  * A structured audit finding with full context for reporting.
  *
  * Every field is designed to be directly renderable in HTML, SARIF, and JUnit XML
@@ -28,7 +53,7 @@ enum class Severity(
  */
 data class AuditIssue(
     /** Top-level category (e.g., "Stability", "Performance", "Modernization") */
-    val category: String,
+    val category: LighthouseCategory,
 
     /** Severity level determining score impact and CI gate behavior */
     val severity: Severity,
@@ -48,12 +73,32 @@ data class AuditIssue(
     /** Quantified benefit after applying the fix */
     val roiAfterFix: String,
 
+    /** Optional: technical documentation URL for detailed fix instructions */
+    val remediationUrl: String? = null,
+
+    /** Whether this issue can be automatically fixed by the 'lighthouseFix' task */
+    val isFixable: Boolean = false,
+
+    /** Optional: internal ID for the fix engine to identify which logic to apply */
+    val fixId: String? = null,
+
     /** Optional: the file path where this issue was detected */
     val sourceFile: String? = null,
 
     /** Optional: line number in the source file */
     val sourceLine: Int? = null
 ) : Serializable {
+
+    /** Generates a stable ID for the baseline system. Use relative paths for portability. */
+    fun fingerprint(rootDir: java.io.File? = null): String {
+        val path = if (rootDir != null && sourceFile != null) {
+            sourceFile.replace(rootDir.absolutePath, "").trim('/')
+        } else {
+            sourceFile ?: "global"
+        }
+        return "${category.name}|$title|$path".hashCode().toString()
+    }
+
     companion object {
         private const val serialVersionUID = 1L
     }

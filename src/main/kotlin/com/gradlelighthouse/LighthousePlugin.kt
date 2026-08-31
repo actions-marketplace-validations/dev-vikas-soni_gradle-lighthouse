@@ -2,8 +2,7 @@ package com.gradlelighthouse
 
 import com.gradlelighthouse.core.ConsoleLogger
 import com.gradlelighthouse.extension.LighthouseExtension
-import com.gradlelighthouse.task.LighthouseTask
-import com.gradlelighthouse.task.LighthouseAggregateTask
+import com.gradlelighthouse.task.*
 import org.gradle.api.Action
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -20,7 +19,7 @@ import java.util.Properties
 class LighthousePlugin : Plugin<Project> {
 
     companion object {
-        const val VERSION = "2.2.2"
+        const val VERSION = "2.3.2"
     }
 
     override fun apply(project: Project) {
@@ -39,7 +38,41 @@ class LighthousePlugin : Plugin<Project> {
             }
         })
 
+        project.tasks.register("lighthouseRecordBaseline", LighthouseRecordBaselineTask::class.java, object : Action<LighthouseRecordBaselineTask> {
+            override fun execute(task: LighthouseRecordBaselineTask) {
+                configureLighthouseTask(project, task, extension)
+                task.outputBaselineFile.set(extension.baselineFile)
+            }
+        })
+
+        project.tasks.register("lighthouseFix", LighthouseFixTask::class.java, object : Action<LighthouseFixTask> {
+            override fun execute(task: LighthouseFixTask) {
+                configureLighthouseTask(project, task, extension)
+            }
+        })
+
+        project.tasks.register("lighthouseBenchmarkStatus", LighthouseBenchmarkStatusTask::class.java, object : Action<LighthouseBenchmarkStatusTask> {
+            override fun execute(task: LighthouseBenchmarkStatusTask) {
+                task.rootDirPath.set(project.rootDir.absolutePath)
+            }
+        })
+
         if (project == project.rootProject) {
+            project.tasks.register("lighthouseExportBenchmark", LighthouseExportBenchmarkTask::class.java, object : Action<LighthouseExportBenchmarkTask> {
+                override fun execute(task: LighthouseExportBenchmarkTask) {
+                    task.projectName.set(project.name)
+                    task.pluginVersion.set(VERSION)
+                    task.outputDir.set(project.layout.buildDirectory.dir("reports/lighthouse"))
+                    project.subprojects.forEach { sub ->
+                        sub.plugins.withId("io.github.dev-vikas-soni.lighthouse") {
+                            val subAuditTask = sub.tasks.named("lighthouseAudit", LighthouseTask::class.java)
+                            task.dependsOn(subAuditTask)
+                            task.moduleReportDirs.from(subAuditTask.flatMap { it.reportOutputDir })
+                        }
+                    }
+                }
+            })
+
             project.tasks.register("lighthouseAggregate", LighthouseAggregateTask::class.java, object : Action<LighthouseAggregateTask> {
                 override fun execute(task: LighthouseAggregateTask) {
                     task.group = "Gradle Lighthouse"
@@ -52,6 +85,21 @@ class LighthousePlugin : Plugin<Project> {
                     task.failOnLayerViolation.set(extension.failOnLayerViolation)
                     task.minHealthScore.set(extension.minHealthScore)
                     task.rootDirPath.set(project.rootDir.absolutePath)
+
+                    val baseDirProp = project.findProperty("lighthouse.baseReportDir") as? String
+                    if (baseDirProp != null) {
+                        task.baseReportDir.set(project.file(baseDirProp))
+                    } else {
+                        task.baseReportDir.set(extension.baseReportDir)
+                    }
+
+                    // Include root project if plugin is applied
+                    project.plugins.withId("io.github.dev-vikas-soni.lighthouse") {
+                        val rootAuditTask = project.tasks.named("lighthouseAudit", LighthouseTask::class.java)
+                        task.dependsOn(rootAuditTask)
+                        task.moduleReportDirs.from(rootAuditTask.flatMap { it.reportOutputDir })
+                    }
+
                     project.subprojects.forEach { sub ->
                         sub.plugins.withId("io.github.dev-vikas-soni.lighthouse") {
                             val subAuditTask = sub.tasks.named("lighthouseAudit", LighthouseTask::class.java)
@@ -133,6 +181,7 @@ class LighthousePlugin : Plugin<Project> {
             if (ext.enableVersionCatalogHygiene.get()) enabled.add("VersionCatalogHygiene")
             if (ext.enableSecurityCheck.get()) enabled.add("Security")
             if (ext.enableModuleSizeCheck.get()) enabled.add("ModuleSize")
+            if (ext.enablePredictiveIntelligence.get()) enabled.add("PredictiveDependencyIntelligence")
             if (ext.enableTrendTracking.get()) enabled.add("TrendTracking")
             enabled
         })
@@ -140,7 +189,16 @@ class LighthousePlugin : Plugin<Project> {
         task.failOnSeverityStr.set(ext.failOnSeverity)
         task.enableSarif.set(ext.enableSarifReport)
         task.enableJunitXml.set(ext.enableJunitXmlReport)
+        task.useAi.set(ext.useAi)
+        task.enableTelemetry.set(ext.enableTelemetry)
+        task.telemetryEndpoint.set(ext.telemetryEndpoint)
         task.reportOutputDir.set(project.layout.buildDirectory.dir("reports/lighthouse"))
+
+        // New Features
+        task.baselineFile.from(extension.baselineFile)
+
+        // Ensure baselineFile has a default value if not set
+        extension.baselineFile.convention(project.layout.projectDirectory.file("lighthouse-baseline.txt"))
     }
 
     private fun captureDependencies(project: Project, extension: LighthouseExtension): List<String> {

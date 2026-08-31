@@ -6,6 +6,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.3.2] - 2026-08-02
+
+### Changed
+- Refined root project aggregation logic for single-module projects.
+- Hardened task configuration validation for `baseReportDir`.
+- Comprehensive documentation overhaul and Navigator established.
+- Standardized terminology across the intelligence suite.
+
+## [2.3.1] - 2026-08-01
+
+### Added
+- **GenAI Remediation (`lighthouseFix --ai`)**: Introduced AI-assisted surgical refactoring.
+    - Automated **KAPT to KSP** migration (plugin swap + dependency conversion).
+    - Automated **Version Catalog** bootstrapping (hardcoded string to TOML mapping).
+- **Lighthouse PR Bot & Delta Analysis**: Intelligent CI/CD integration for Pull Requests.
+    - Automatic score delta calculation against the base branch.
+    - Specialized flagging of **New** vs. existing dependency cycles.
+    - Automated PR summaries in GitHub via `action.yml`.
+- **Predictive Dependency Intelligence**: Proactive SDK impact estimation.
+    - Warns about binary size, method count, and startup overhead *before* merging SDKs.
+    - Curated knowledge base for popular SDKs (Facebook, Google Ads, Instabug, etc.).
+- **Anonymized Telemetry**: Privacy-first opt-in layer to crowdsource SDK performance data and improve community predictions.
+
+### Fixed
+- Internal reliability improvements and baseline portability enhancements.
+- Improved dependency regex for more accurate Version Catalog migrations.
+
+## [2.3.0] - 2026-06-11
+
+### Added
+- **Modern Health Score Engine (V2)**: Replaced global exponential decay with a category-based square root model ($100 - K \times \sqrt{RawImpact}$).
+- **Architecture Health Breakdown**: New dashboard section featuring independent scores for 9 domains: Architecture, Security, Performance, Build Performance, Complexity, Quality, Modernization, Dependency Hygiene, and App Size.
+- **Industry Benchmarking**: Dynamic percentile engine that ranks projects against industry giants like *Signal Android* and *Now in Android*.
+- **Benchmark Export Pipeline**: New task `lighthouseExportBenchmark` to automatically generate "Ground Truth" snapshots from real audits.
+- **Project Persona Classification**: Automatic classification into personas (e.g., *Modular Monolith*, *Enterprise Android*) for peer-group comparison.
+- **Baseline System**: Support for suppressing existing technical debt via `lighthouseRecordBaseline`.
+- **Lighthouse Fix Engine**: New `lighthouseFix` task to automatically apply best practices to `gradle.properties`.
+- **Thread-Safe Registry**: `BenchmarkRegistry` now supports parallel multi-module execution and double-checked locking for snapshot caching.
+
+### Changed
+- **Weakest Link Logic**: Overall score is now calculated as the average of the weighted mean and the poorest category score to prevent masking critical failures.
+- **ANSI Terminal Dashboard**: Updated to include Category Health summary and strongest/weakest domain indicators.
+- **JSON Aggregation Schema**: Intermediate `module-report.json` now includes full category breakdowns and top risks.
+
+### Migration Notes
+*   **Scoring Shift**: Projects will likely see a score movement (typically +/- 5pts) as the engine shifted from "Finding Counter" to "Category Model".
+*   **Version Safety**: Benchmarks generated with V2.2.0 or older will trigger a "Re-audit recommended" warning due to the scoring engine overhaul.
+
 ## [2.2.2] - 2026-05-18
 
 ### Fixed

@@ -4,6 +4,7 @@ import com.gradlelighthouse.core.AuditContext
 import com.gradlelighthouse.core.Auditor
 import com.gradlelighthouse.core.AuditIssue
 import com.gradlelighthouse.core.ConsoleLogger
+import com.gradlelighthouse.core.LighthouseCategory
 import com.gradlelighthouse.core.Severity
 import java.io.File
 import java.util.Locale
@@ -32,26 +33,28 @@ class ManifestAuditor : Auditor {
     private fun checkManifestContent(content: String, file: File, issues: MutableList<AuditIssue>) {
         if (content.contains("android:allowBackup=\"true\"")) {
             issues.add(AuditIssue(
-                category = "Security",
+                category = LighthouseCategory.SECURITY,
                 severity = Severity.WARNING,
                 title = "Insecure Data Backup Enabled",
                 reasoning = "The 'allowBackup' flag is set to true. This allows any user with USB debugging enabled to copy your app's private data via 'adb backup'.",
                 impactAnalysis = "Sensitive user information (tokens, databases) can be extracted from the device without root access.",
                 resolution = "Set 'android:allowBackup=\"false\"' in your <application> tag.",
                 roiAfterFix = "Improved data privacy and protection against physical device access exploits.",
+                remediationUrl = "https://gradle-lighthouse.dev/rules/manifest-allow-backup",
                 sourceFile = file.absolutePath
             ))
         }
 
         if (content.contains("android:usesCleartextTraffic=\"true\"")) {
             issues.add(AuditIssue(
-                category = "Security",
+                category = LighthouseCategory.SECURITY,
                 severity = Severity.ERROR,
                 title = "Cleartext Traffic Allowed",
                 reasoning = "App allows HTTP (unencrypted) traffic. This is a violation of modern security standards.",
                 impactAnalysis = "Susceptible to Man-in-the-Middle (MITM) attacks where network traffic can be intercepted and modified.",
                 resolution = "Use HTTPS for all network calls or use a 'Network Security Configuration' to restrict cleartext traffic.",
                 roiAfterFix = "Encrypted communication and protection against eavesdropping.",
+                remediationUrl = "https://gradle-lighthouse.dev/rules/manifest-cleartext",
                 sourceFile = file.absolutePath
             ))
         }
@@ -67,7 +70,7 @@ class ManifestAuditor : Auditor {
                     rawType.substring(0, 1).uppercase(java.util.Locale.ROOT) + rawType.substring(1)
                 } else rawType
                 issues.add(AuditIssue(
-                    category = "Security",
+                    category = LighthouseCategory.SECURITY,
                     severity = Severity.ERROR,
                     title = "Publicly Exported $componentType",
                     reasoning = "A component is marked 'android:exported=\"true\"' without any custom permission requirement.",
