@@ -19,7 +19,7 @@ import java.util.Properties
 class LighthousePlugin : Plugin<Project> {
 
     companion object {
-        const val VERSION = "2.3.2"
+        const val VERSION = "2.5.0"
     }
 
     override fun apply(project: Project) {
@@ -120,6 +120,9 @@ class LighthousePlugin : Plugin<Project> {
         task.moduleDirPath.set(project.projectDir.absolutePath)
         task.rootDirPath.set(project.rootDir.absolutePath)
         task.buildFilePath.set(project.buildFile.absolutePath)
+        task.gradleUserHomeDir.set(
+            project.layout.dir(project.provider { project.gradle.gradleUserHomeDir })
+        )
         task.gradleVersionStr.set(project.gradle.gradleVersion)
         task.pluginVersion.set(VERSION)
 
@@ -190,7 +193,21 @@ class LighthousePlugin : Plugin<Project> {
         task.enableSarif.set(ext.enableSarifReport)
         task.enableJunitXml.set(ext.enableJunitXmlReport)
         task.useAi.set(ext.useAi)
-        task.enableTelemetry.set(ext.enableTelemetry)
+        val cliProp = project.providers.gradleProperty("gradleLighthouseTelemetry")
+        val envVar = project.providers.environmentVariable("GRADLE_LIGHTHOUSE_TELEMETRY")
+
+        task.enableTelemetry.set(project.provider {
+            val propVal = cliProp.orNull
+            val envVal = envVar.orNull
+            val cliOrEnvOptOut = when {
+                propVal?.equals("false", ignoreCase = true) == true -> false
+                propVal?.equals("true", ignoreCase = true) == true -> true
+                envVal?.equals("false", ignoreCase = true) == true -> false
+                envVal?.equals("true", ignoreCase = true) == true -> true
+                else -> null
+            }
+            cliOrEnvOptOut ?: ext.enableTelemetry.get()
+        })
         task.telemetryEndpoint.set(ext.telemetryEndpoint)
         task.reportOutputDir.set(project.layout.buildDirectory.dir("reports/lighthouse"))
 

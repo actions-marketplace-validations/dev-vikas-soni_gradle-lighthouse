@@ -1,71 +1,56 @@
-# DSL Reference
+# DSL reference
 
-The `lighthouse { }` block allows you to customize auditing behavior and enforcement gates.
+This page summarizes selected extension properties documented by the project. Property availability and defaults can change between plugin versions; verify against the source and release you use.
 
-## Core Properties
+## Core properties
 
 ### `targetVariant`
-* **Type**: `Property<String>`
-* **Default**: `""`
-* **Description**: The Android build variant to target. If empty, all standard configurations are scanned.
+- **Type:** `Property<String>`
+- **Default:** empty string
+- **Description:** Android variant selection hint, where supported by the relevant checks.
 
 ### `failOnSeverity`
-* **Type**: `Property<String>`
-* **Default**: `"NONE"`
-* **Valid Values**: `NONE`, `INFO`, `WARNING`, `ERROR`, `FATAL`
-* **Description**: Threshold to fail the `lighthouseAudit` task.
+- **Type:** `Property<String>`
+- **Default:** `NONE`
+- **Values:** `NONE`, `INFO`, `WARNING`, `ERROR`, `FATAL`
+- **Description:** Severity threshold used by the audit task. Baseline filtering and score semantics should be reviewed separately; see [issue #53](https://github.com/dev-vikas-soni/gradle-lighthouse/issues/53).
 
 ### `useAi`
-* **Type**: `Property<Boolean>`
-* **Default**: `false`
-* **Description**: Enable complex **GenAI Remediation** refactorings in `lighthouseFix`.
-* **Recommendation**: Keep as `false` in CI; use locally on a clean Git branch for refactors.
+The extension has historically exposed a `useAi` property. It must not be described as enabling a real GenAI integration: the current fix implementation uses deterministic pattern-based changes and does not call an LLM. Treat this property as a legacy/implementation detail until its API behavior is clarified or removed.
 
-## Aggregate Gates (Root Project Only)
+## Aggregate gates
 
 ### `failOnDependencyCycle`
-* **Type**: `Property<Boolean>`
-* **Default**: `false`
-* **Description**: Fail `lighthouseAggregate` if circular dependencies exist.
+- **Type:** `Property<Boolean>`
+- **Default:** `false`
+- **Description:** Configure aggregate-task failure when detected dependency cycles exist.
 
 ### `failOnLayerViolation`
-* **Type**: `Property<Boolean>`
-* **Default**: `false`
-* **Description**: Fail `lighthouseAggregate` if `lighthouse-rules.yaml` layering rules are broken.
+- **Type:** `Property<Boolean>`
+- **Default:** `false`
+- **Description:** Configure aggregate-task failure for supported rules violations.
 
 ### `minHealthScore`
-* **Type**: `Property<Int>`
-* **Default**: `0`
-* **Description**: Fail `lighthouseAggregate` if the average project score is below this number.
+- **Type:** `Property<Int>`
+- **Default:** `0`
+- **Description:** Minimum score threshold for the aggregate task. The score is heuristic; do not use it as a quality certification or cross-project benchmark.
 
-## Auditor Toggles
+## Auditor toggles
 
-| Property | Default | Description |
-| :--- | :--- | :--- |
-| `enableDependencyHealth` | `true` | Unused deps, dynamic versions, JCenter. |
-| `enablePlayPolicy` | `true` | AndroidManifest Play Store compliance. |
-| `enableCatalogMigration` | `true` | Migration to Version Catalogs. |
-| `enableBuildSpeed` | `true` | KAPT/KSP, caching, parallel flags. |
-| `enableAppSize` | `true` | Asset bloat, shrinking rules. |
-| `enableStabilityCheck` | `true` | R8 reflection hazards. |
-| `enableKmpCheck` | `true` | Kotlin Multiplatform structure. |
-| `enableModuleGraphCheck` | `true` | Cycle and coupling analysis. |
-| `enableTestCoverageCheck` | `true` | Missing tests (Dark modules). |
-| `enablePredictiveIntelligence`| `true` | Proactive SDK cost estimation. |
+The extension includes toggles for dependency hygiene, Android policy, build settings, app size, stability, KMP structure, module graph, test-related checks, and predictive intelligence. Exact property names/defaults are release-specific; consult `LighthouseExtension.kt` in the tag you use.
 
-## CI/CD Integration
+A test-source/file ratio is not code coverage. SDK impact values are not measured predictions without a documented measurement methodology.
 
-### `enableTelemetry`
-* **Type**: `Property<Boolean>`
-* **Default**: `false`
-* **Description**: Opt-in to sharing anonymized SDK performance data.
+## Telemetry
 
-### `baseReportDir`
-* **Type**: `DirectoryProperty`
-* **Default**: `(unset)`
-* **Description**: Path to previous reports for PR Bot delta calculation.
+Telemetry is enabled by default to send anonymous adoption and version analytics upon audit completion. You can opt out via `-PgradleLighthouseTelemetry=false`, environment variable `GRADLE_LIGHTHOUSE_TELEMETRY=false`, or `lighthouse { enableTelemetry.set(false) }`. The default endpoint is `https://asia-south1-gradle-lighthouse-telemetry.cloudfunctions.net/telemetry`; `telemetryEndpoint` can override it for enterprise users.
 
-### `enableSarifReport`
-* **Type**: `Property<Boolean>`
-* **Default**: `true`
-* **Description**: Generate SARIF v2.1.0 for security tools.
+The `audit_completed` JSON payload contains exactly `event`, a random `installationId`, `pluginVersion`, and `gradleVersion`. The installation ID is stored in Gradle User Home (`~/.gradle/caches/gradle-lighthouse/installation-id`) and reused across projects and Gradle invocations. Project names and paths, repositories, dependencies, scores, audit findings, and build metadata are strictly excluded.
+
+`audit_completed` means analysis and report generation completed. Telemetry is sent before the `failOnSeverity` gate, so a severity-gate failure does not suppress an otherwise completed audit event. An uncaught failure before the telemetry step does not send the event.
+
+Delivery is best-effort: exceptions, non-202 responses, and network failures do not fail the audit, and the plugin does not retry. The HTTP client uses 3-second connect and read timeouts to prevent build delays.
+
+## Reports and baselines
+
+The plugin exposes report and baseline-related configuration. Baseline behavior and the relationship between current-state scores and new findings are being clarified; see [issue #53](https://github.com/dev-vikas-soni/gradle-lighthouse/issues/53).

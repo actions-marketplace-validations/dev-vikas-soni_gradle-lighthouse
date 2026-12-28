@@ -2,6 +2,7 @@ package com.gradlelighthouse.task
 
 import com.gradlelighthouse.auditors.*
 import com.gradlelighthouse.core.AuditContext
+import com.gradlelighthouse.core.BaselineAnalysis
 import com.gradlelighthouse.core.Auditor
 import com.gradlelighthouse.core.AuditIssue
 import com.gradlelighthouse.core.ConsoleLogger
@@ -10,6 +11,7 @@ import com.gradlelighthouse.core.Severity
 import com.gradlelighthouse.reporting.HtmlReportGenerator
 import com.gradlelighthouse.reporting.SarifReportGenerator
 import com.gradlelighthouse.reporting.JunitXmlReportGenerator
+import com.gradlelighthouse.telemetry.TelemetrySupport
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.work.DisableCachingByDefault
@@ -84,6 +86,7 @@ abstract class LighthouseTask @Inject constructor() : DefaultTask() {
     @get:Internal abstract val moduleDirPath: Property<String>
     @get:Internal abstract val rootDirPath: Property<String>
     @get:Internal abstract val buildFilePath: Property<String>
+    @get:Internal abstract val gradleUserHomeDir: DirectoryProperty
 
     // =========================================================================
     // Extension configuration
@@ -171,13 +174,15 @@ abstract class LighthouseTask @Inject constructor() : DefaultTask() {
 
         // Filter out baselined issues
         val rootDir = File(rootDirPath.get())
-        val newIssues = allIssues.filter { it.fingerprint(rootDir) !in baselineIssueIds }
-        val suppressedCount = allIssues.size - newIssues.size
+        val baselineAnalysis = BaselineAnalysis.analyze(allIssues, baselineIssueIds, rootDir)
+        val newIssues = baselineAnalysis.newIssues
+        val suppressedCount = baselineAnalysis.baselineIssueCount
 
         // 4. Generate reports
         ConsoleLogger.info("🎯", "[DONE]", "[$name] Analysis Complete. Exporting Intelligence...")
+        ConsoleLogger.info("🛡️", "[BASE]", "Findings: ${baselineAnalysis.totalIssueCount} total, ${baselineAnalysis.newIssueCount} new, ${baselineAnalysis.baselineIssueCount} baselined, ${baselineAnalysis.staleBaselineCount} stale baseline entries.")
         if (suppressedCount > 0) {
-            ConsoleLogger.info("🛡️", "[BASE]", "Suppressed $suppressedCount issues found in baseline.")
+            ConsoleLogger.info("🛡️", "[BASE]", "Suppressed $suppressedCount existing findings from regression gate.")
         }
         val outputDir = reportOutputDir.get().asFile
         if (!outputDir.exists()) outputDir.mkdirs()
@@ -244,19 +249,19 @@ abstract class LighthouseTask @Inject constructor() : DefaultTask() {
         ConsoleLogger.printImprovements(scoringResult.improvements, healthReport.score)
 
         // HTML Report
-        val htmlContent = HtmlReportGenerator.generate(name, version, gradleVersionStr.get(), allIssues, scoringResult)
+        val htmlContent = HtmlReportGenerator.generate(name, version, gradleVersionStr.get(), allIssues, scoringResult, baselineAnalysis)
         val htmlFile = File(outputDir, "${name}-index.html")
         htmlFile.writeText(htmlContent)
         ConsoleLogger.info("📊", "[HTML]", "Report: ${htmlFile.toURI()}")
 
         // JSON Report (for aggregation)
-        val jsonContent = HtmlReportGenerator.generateJson(name, modulePath.get(), allIssues, scoringResult)
+        val jsonContent = HtmlReportGenerator.generateJson(name, modulePath.get(), allIssues, scoringResult, baselineAnalysis)
         val jsonFile = File(outputDir, "module-report.json")
         jsonFile.writeText(jsonContent)
 
         // SARIF Report
         if (enableSarif.get()) {
-            val sarifContent = SarifReportGenerator.generate(name, version, allIssues)
+            val sarifContent = SarifReportGenerator.generate(name, version, newIssues)
             val sarifFile = File(outputDir, "${name}-report.sarif")
             sarifFile.writeText(sarifContent)
             ConsoleLogger.info("🔒", "[SARIF]", "SARIF: ${sarifFile.toURI()}")
@@ -264,15 +269,15 @@ abstract class LighthouseTask @Inject constructor() : DefaultTask() {
 
         // JUnit XML Report
         if (enableJunitXml.get()) {
-            val junitContent = JunitXmlReportGenerator.generate(name, newIssues)
+            val junitContent = JunitXmlReportGenerator.generate(name, newIssues, baselineAnalysis)
             val junitFile = File(outputDir, "${name}-report.xml")
             junitFile.writeText(junitContent)
             ConsoleLogger.info("🧪", "[JUNIT]", "JUnit XML: ${junitFile.toURI()}")
         }
 
-        // 6. Telemetry (Predictive Dependency Intelligence)
+        // The audit result is complete here; telemetry intentionally precedes the severity gate.
         if (enableTelemetry.get()) {
-            sendTelemetry(context, healthReport.score)
+            sendTelemetry(context)
         }
 
         ConsoleLogger.rule()
@@ -403,34 +408,24 @@ abstract class LighthouseTask @Inject constructor() : DefaultTask() {
         return graph
     }
 
-    private fun sendTelemetry(context: AuditContext, score: Int) {
+    private fun sendTelemetry(context: AuditContext) {
         try {
-            val endpoint = telemetryEndpoint.get()
-            val url = java.net.URL(endpoint)
-            val conn = url.openConnection() as java.net.HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.connectTimeout = 2000
-            conn.readTimeout = 2000
-
-            val deps = context.dependencies.joinToString(",") { "${it.group}:${it.name}:${it.version}" }
-            val payload = """
-                {
-                    "projectHash": "${context.projectName.hashCode()}",
-                    "score": $score,
-                    "gradleVersion": "${context.gradleVersion}",
-                    "dependencies": "$deps"
-                }
-            """.trimIndent()
-
-            conn.outputStream.use { it.write(payload.toByteArray()) }
-            val responseCode = conn.responseCode
-            if (responseCode in 200..299) {
-                ConsoleLogger.info("📡", "[TELEMETRY]", "Anonymized intelligence shared with the Lighthouse community.")
+            val installationId = TelemetrySupport.getOrCreateInstallationId(
+                gradleUserHomeDir.get().asFile
+            )
+            val success = TelemetrySupport.sendTelemetry(
+                telemetryEndpoint.get(),
+                installationId,
+                pluginVersion.get(),
+                context.gradleVersion
+            )
+            if (success) {
+                ConsoleLogger.info("📡", "[TELEMETRY]", "Gradle Lighthouse: anonymous telemetry submitted.")
+            } else {
+                ConsoleLogger.info("📡", "[TELEMETRY]", "Gradle Lighthouse: telemetry unavailable; continuing without telemetry.")
             }
         } catch (_: Exception) {
-            // Silently fail telemetry to not break the build
+            ConsoleLogger.info("📡", "[TELEMETRY]", "Gradle Lighthouse: telemetry unavailable; continuing without telemetry.")
         }
     }
 }
